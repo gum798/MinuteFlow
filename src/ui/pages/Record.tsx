@@ -16,6 +16,7 @@ import type { CopilotIntensity, CopilotMode } from '../../core/types'
 import { InsightCard, InsightPendingCard } from '../components/InsightCard'
 import { AuthModal } from '../components/AuthModal'
 import { UpgradeModal } from '../components/UpgradeModal'
+import { IconMic, IconSend } from '../components/Icons'
 
 const MODE_OPTIONS: { value: CopilotMode; label: string }[] = [
   { value: 'meeting', label: '회의' },
@@ -48,7 +49,9 @@ export default function Record() {
   const autoStartedRef = useRef(false)
 
   const initialSettings = loadSettings()
-  const [recMode, setRecMode] = useState<'free' | 'pro'>('free')
+  const [recMode, setRecMode] = useState<'free' | 'pro'>(() =>
+    searchParams.get('mode') === 'pro' ? 'pro' : 'free',
+  )
   const [copilotMode, setCopilotMode] = useState<CopilotMode>(initialSettings.copilotMode)
   const [intensity, setIntensity] = useState<CopilotIntensity>(initialSettings.copilotIntensity)
   const [captureTabAudio, setCaptureTabAudio] = useState<boolean>(initialSettings.captureTabAudio)
@@ -150,7 +153,12 @@ export default function Record() {
           <h1>녹음</h1>
           <p className="sub">
             {phase === 'recording'
-              ? `⏺ 녹음 중 · ${formatTimestamp(elapsedSec)}`
+              ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <span className="rec-chip" style={{ padding: '2px 10px' }}><span className="dot" />녹음 중</span>
+                  <span className="rec-timer">{formatTimestamp(elapsedSec)}</span>
+                </span>
+              )
               : phase === 'stopping'
                 ? '저장 중…'
                 : '실시간 자막 또는 실시간 AI 코파일럿과 함께 회의를 녹음합니다'}
@@ -158,12 +166,15 @@ export default function Record() {
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {showCopilotDashboard && copilot.remainingSec !== null && (
-            <span className="badge badge-accent">
+            <span className="badge badge-accent" style={{ fontVariantNumeric: 'tabular-nums' }}>
               남은 시간 {Math.max(0, Math.floor(copilot.remainingSec / 60))}분
             </span>
           )}
           {phase === 'idle' && (
-            <button className="btn btn-primary" onClick={() => void onStart()}>🎙️ 녹음 시작</button>
+            <button className="btn btn-primary" onClick={() => void onStart()}>
+              <IconMic size={15} />
+              <span>녹음 시작</span>
+            </button>
           )}
           {phase === 'recording' && (
             <button className="btn btn-primary" onClick={() => void onStop()}>종료</button>
@@ -341,7 +352,10 @@ export default function Record() {
                   value={askInput}
                   onChange={e => setAskInput(e.target.value)}
                 />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={!askInput.trim()}>질문</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!askInput.trim()}>
+                  <IconSend size={13} />
+                  <span>질문</span>
+                </button>
               </form>
 
               {copilot.providerMode === 'mock' && (

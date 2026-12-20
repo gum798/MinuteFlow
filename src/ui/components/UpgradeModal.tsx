@@ -7,6 +7,7 @@ import {
   type BillingPlanInfo,
   type BillingPlanKey,
 } from '../../core/billing/client'
+import { IconClose } from './Icons'
 
 export function UpgradeModal({
   open,
@@ -35,8 +36,15 @@ export function UpgradeModal({
       setPolarConfigured(data.polarConfigured)
       setPolarEnv(data.polarEnv)
     })
-    return () => { cancelled = true }
-  }, [open])
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      cancelled = true
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, onClose])
 
   if (!open) return null
 
@@ -70,22 +78,24 @@ export function UpgradeModal({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-label="플랜 업그레이드 및 시간 충전" onClick={onClose}>
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="플랜 업그레이드 및 시간 충전" onClick={onClose}>
       <div className="modal-card modal-card--wide" onClick={e => e.stopPropagation()}>
         <div className="row" style={{ marginBottom: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <h2 style={{ margin: 0 }}>실시간 AI 플랜 · 시간 충전</h2>
+            <h2 style={{ margin: 0, fontSize: 18 }}>실시간 AI 플랜 · 시간 충전</h2>
             {polarEnv === 'sandbox' && <span className="badge badge-warn">Sandbox</span>}
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" aria-label="닫기" onClick={onClose}>×</button>
+          <button type="button" className="btn btn-ghost btn-sm" aria-label="닫기" onClick={onClose} style={{ padding: '0 8px' }}>
+            <IconClose size={16} />
+          </button>
         </div>
-        <p className="hint" style={{ marginTop: 0, marginBottom: 14 }}>
+        <p className="hint" style={{ marginTop: 0, marginBottom: 16 }}>
           기존 로컬 녹음·Whisper·BYOK 요약은 계속 무료입니다. 결제는 Polar(MoR)를 통해 안전하게 처리됩니다.
         </p>
 
         {!polarConfigured && (
           <div className="alert alert-warn">
-            현재 서버에 Polar 상품/토큰 설정이 완료되지 않았습니다. `worker/.dev.vars`를 확인해주세요.
+            현재 서버에 Polar 상품/토큰 설정이 완료되지 않았습니다. 관리자에게 Polar 키 설정을 요청해주세요.
           </div>
         )}
         {error && <div className="alert alert-err" role="alert">{error}</div>}
@@ -93,15 +103,17 @@ export function UpgradeModal({
         <div className="plan-grid">
           {plans.map(plan => (
             <div key={plan.key} className={`plan-card${plan.kind === 'subscription' ? ' plan-card--featured' : ''}`}>
-              <div className="row" style={{ alignItems: 'baseline' }}>
+              <div className="row" style={{ alignItems: 'center' }}>
                 <h3 style={{ margin: 0, fontSize: 15 }}>{plan.name}</h3>
-                <span className="badge badge-gray">{plan.kind === 'subscription' ? '구독' : '충전'}</span>
+                <span className={`badge ${plan.kind === 'subscription' ? 'badge-accent' : 'badge-gray'}`}>
+                  {plan.kind === 'subscription' ? '추천' : '충전'}
+                </span>
               </div>
               <p className="plan-price">
                 ${plan.priceUsd}
                 <span className="muted"> / {plan.intervalLabel}</span>
               </p>
-              <p className="hint" style={{ margin: '0 0 12px', lineHeight: 1.45 }}>{plan.description}</p>
+              <p className="hint" style={{ margin: '0 0 12px', lineHeight: 1.5 }}>{plan.description}</p>
               <button
                 type="button"
                 className={plan.kind === 'subscription' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm'}
@@ -116,7 +128,7 @@ export function UpgradeModal({
         </div>
 
         {hasCustomerPortal && (
-          <div style={{ borderTop: '1px solid var(--border-soft)', marginTop: 14, paddingTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ borderTop: '1px solid var(--border-soft)', marginTop: 16, paddingTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="button"
               className="btn btn-ghost btn-sm"

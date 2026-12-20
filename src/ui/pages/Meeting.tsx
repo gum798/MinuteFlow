@@ -5,6 +5,7 @@ import { getMeeting, getMeetingGroup, getSegments, getMeetingAudio, updateMeetin
 import { getGroupInsights, togglePinInsight } from '../../core/store/insights'
 import { getAuthState, getApiBaseUrl } from '../../core/auth/client'
 import { InsightCard } from '../components/InsightCard'
+import { IconArrowLeft } from '../components/Icons'
 import { subscribeJobs, getJobs, type JobDoneDetail } from '../../core/jobs'
 import { useUndoToast } from '../UndoToast'
 import { Markdown } from '../Markdown'
@@ -339,15 +340,20 @@ export default function MeetingPage() {
   }
 
   return (
-    <div>
-      <p><Link to="/">← 홈</Link></p>
+    <div className="meeting-doc">
+      <p style={{ margin: '0 0 14px' }}>
+        <Link to="/" className="btn btn-ghost btn-sm" style={{ paddingLeft: 4 }}>
+          <IconArrowLeft size={14} />
+          <span>홈</span>
+        </Link>
+      </p>
       <input
         className="input"
         value={title}
         onChange={e => setTitle(e.target.value)}
         onBlur={() => void saveTitle()}
         aria-label="회의 제목"
-        style={{ fontSize: 20, fontWeight: 800, border: 'none', background: 'transparent', padding: 0 }}
+        style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.025em', border: 'none', background: 'transparent', padding: 0, height: 'auto', boxShadow: 'none' }}
       />
       <div className="row" style={{ justifyContent: 'flex-start', gap: 10, margin: '6px 0 18px' }}>
         <span className="muted">길이: {formatTimestamp(totalDurationSec)}</span>

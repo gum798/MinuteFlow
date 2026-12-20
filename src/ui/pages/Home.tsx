@@ -11,6 +11,7 @@ import {
 import { ensurePersistentStorage, getStorageBreakdown } from '../../core/store/storage'
 import { formatTimestamp } from '../../core/format'
 import { useUndoToast, UNDO_MS } from '../UndoToast'
+import { IconFileText, IconMic, IconSearch, IconSparkles, IconUpload } from '../components/Icons'
 
 /**
  * 분할 회의를 그룹(groupId ?? id)으로 묶어 대표와 전체 부 목록을 만든다.
@@ -37,10 +38,10 @@ function groupRepresentatives(meetings: Meeting[]): { rep: Meeting; parts: Meeti
 }
 
 export default function Home() {
-  // null = 아직 로드 전(로딩 표시). 빈 배열과 구분해야 "아직 회의록이 없습니다"가 로드 전에 번쩍이지 않는다.
   const [meetings, setMeetings] = useState<Meeting[] | null>(null)
   const [interrupted, setInterrupted] = useState<Meeting[]>([])
-  const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null) // usage = 실측(회의+모델캐시), 설정 화면과 동일 기준
+  const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null)
+  const [query, setQuery] = useState('')
   const navigate = useNavigate()
   const showUndoToast = useUndoToast()
   const recording = useSyncExternalStore(subscribeRecording, getRecordingState)
@@ -52,21 +53,14 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
-    // 목록 먼저 — 아래 백그라운드 작업들은 모든 오디오 청크(GB급)를 읽어 메인 스레드를
-    // 수십 초 막을 수 있으므로, 반드시 목록이 화면에 뜬 뒤에 시작한다.
     const refreshUsage = () =>
       getStorageBreakdown().then(b => setUsage(b ? { usage: b.totalUsage, quota: b.quota } : null))
     void refresh().then(() => {
       void ensurePersistentStorage()
-      // 탭이 만료 전에 닫혀 남은 soft-deleted 잔여를 정리(단, 실행취소 대기 중인 최신 삭제는 보존)
       void purgeDeleted(UNDO_MS)
-      // 주인 잃은 오디오(회의 행만 삭제된 사고) 복구 — 찾으면 목록과 사용량을 다시 로드
-      // (복구 전 사용량 집계는 고아 청크를 못 세므로, 복구 후 재조회해야 바가 맞는다)
       void recoverOrphanAudio().then(n => { if (n > 0) { void refresh(); void refreshUsage() } })
-      // 저장 공간 집계 — 목록과 독립적으로 준비되는 대로 하단 바에 채워진다.
       void refreshUsage()
     })
-    // 다른 화면(회의 상세)에서 실행취소로 복구되면 목록을 다시 로드
     const onRefresh = () => { void refresh() }
     window.addEventListener('minuteflow:refresh', onRefresh)
     return () => window.removeEventListener('minuteflow:refresh', onRefresh)
@@ -77,7 +71,6 @@ export default function Home() {
     navigate(`/meeting/${id}`)
   }
 
-  // 복구 배너의 단일(녹음 중) 회의 삭제 — 그룹과 무관하게 그 회의 하나만 처리한다.
   async function remove(id: string) {
     await softDeleteMeeting(id)
     await refresh()
@@ -88,8 +81,6 @@ export default function Home() {
     })
   }
 
-  // 그룹 카드 삭제 — 분할 부 전체를 함께 지운다(대표만 지우면 통합 요약이 소실되고 나머지 부가 되살아난다).
-  // 미분할 회의면 softDeleteGroup이 [자기 자신]만 다루므로 동작이 동일하다.
   async function removeGroup(rep: Meeting) {
     const ids = await softDeleteGroup(rep)
     await refresh()
@@ -100,78 +91,164 @@ export default function Home() {
     })
   }
 
-  // 분할 회의는 그룹당 대표(완료된 마지막 부) 1개만 카드로 노출한다.
   const done = groupRepresentatives(meetings ?? [])
+  const normalizedQuery = query.trim().toLowerCase()
+  const visible = normalizedQuery
+    ? done.filter(({ rep }) => rep.title.toLowerCase().includes(normalizedQuery))
+    : done
 
   return (
     <div>
-      <div className="row" style={{ marginBottom: 22 }}>
+      <div className="row" style={{ marginBottom: 20, gap: 12 }}>
         <div>
           <h1>회의록</h1>
           <p className="sub">모든 데이터는 이 브라우저에만 저장됩니다</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Link to="/upload" className="btn btn-outline">파일 업로드</Link>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link to="/upload" className="btn btn-outline">
+            <IconUpload size={15} />
+            <span>파일 업로드</span>
+          </Link>
           {recording.phase === 'idle' ? (
-            <Link to="/record?autostart=1" className="btn btn-primary">🎙️ 녹음 시작</Link>
+            <Link to="/record?autostart=1" className="btn btn-primary">
+              <IconMic size={15} />
+              <span>녹음 시작</span>
+            </Link>
           ) : (
-            <Link to="/record" className="btn rec-chip" style={{ height: 38 }}>
+            <Link to="/record" className="btn rec-chip" style={{ height: 40 }}>
               <span className="dot" />녹음 중 · {formatTimestamp(recording.elapsedSec)}
             </Link>
           )}
         </div>
       </div>
+
+      <section className="bento-grid" aria-label="빠른 시작">
+        <Link to="/record?mode=pro" className="bento-card bento-card--accent">
+          <span className="bento-icon"><IconSparkles size={18} /></span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+              <strong style={{ fontSize: 14.5, color: 'var(--text-strong)' }}>실시간 AI 코파일럿</strong>
+              <span className="badge badge-accent">Live</span>
+            </div>
+            <p className="hint" style={{ margin: 0 }}>
+              대화하며 실시간 전사 · 팩트체크 · 용어·질문 카드를 바로 받아보세요.
+            </p>
+          </div>
+        </Link>
+        <Link to="/record" className="bento-card">
+          <span className="bento-icon bento-icon--neutral"><IconMic size={18} /></span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+              <strong style={{ fontSize: 14.5, color: 'var(--text-strong)' }}>로컬 무료 스튜디오</strong>
+              <span className="badge badge-gray">무료</span>
+            </div>
+            <p className="hint" style={{ margin: 0 }}>
+              서버 없이 브라우저에서 바로 저장하고 Whisper · 화자 구분으로 정리하세요.
+            </p>
+          </div>
+        </Link>
+      </section>
+
       {interrupted.filter(m => m.id !== recording.meetingId).map(m => (
-        <div key={m.id} className="alert-warn alert" role="alert">
-          복구할 녹음이 있습니다: {m.title}{' '}
-          <button className="btn btn-ghost btn-sm" onClick={() => recover(m.id)}>복구</button>{' '}
-          <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--warn-fg)' }} onClick={() => void remove(m.id)}>삭제</button>
+        <div key={m.id} className="alert-warn alert row" role="alert" style={{ gap: 8 }}>
+          <span>복구할 녹음이 있습니다: <strong>{m.title}</strong></span>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <button className="btn btn-outline btn-sm" onClick={() => recover(m.id)}>복구</button>
+            <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--warn-fg)' }} onClick={() => void remove(m.id)}>삭제</button>
+          </div>
         </div>
       ))}
+
+      {done.length > 0 && (
+        <div className="row" style={{ marginBottom: 14, gap: 10 }}>
+          <div className="search-box">
+            <IconSearch size={15} />
+            <input
+              type="search"
+              className="input"
+              aria-label="회의록 검색"
+              placeholder="제목으로 검색…"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+          </div>
+          <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {visible.length}개
+          </span>
+        </div>
+      )}
+
       {meetings === null ? (
-        <p className="sub">회의록을 불러오는 중…</p>
+        <div className="card" style={{ textAlign: 'center', padding: '36px 20px' }}>
+          <p className="sub">회의록을 불러오는 중…</p>
+        </div>
       ) : done.length === 0 ? (
-        <p className="sub">아직 회의록이 없습니다. 녹음을 시작해보세요.</p>
+        <div className="empty-state">
+          <div className="empty-icon"><IconFileText size={22} /></div>
+          <h2 style={{ fontSize: 16 }}>아직 회의록이 없습니다. 녹음을 시작해보세요.</h2>
+          <p className="hint" style={{ margin: 0, maxWidth: 360 }}>
+            상단의 녹음 버튼으로 대화를 기록하거나, 기존 음성 파일을 올려 텍스트·화자·요약을 자동 생성할 수 있습니다.
+          </p>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="empty-state" style={{ padding: '36px 20px' }}>
+          <p className="sub">"{query}"와 일치하는 회의록이 없습니다.</p>
+        </div>
       ) : (
         <div className="card-grid">
-          {done.map(({ rep: m, parts }) => (
+          {visible.map(({ rep: m, parts }) => (
             <div
               key={m.id}
               className="card hoverable"
-              style={{ cursor: 'pointer' }}
+              style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 12 }}
               onClick={() => navigate(`/meeting/${m.id}`)}
             >
-              <div className="row" style={{ marginBottom: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  <Link to={`/meeting/${m.id}`} onClick={e => e.stopPropagation()}>{m.title}</Link>
+              <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                  <Link
+                    to={`/meeting/${m.id}`}
+                    className="meeting-card-title"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    {m.title}
+                  </Link>
                   {parts.length > 1 && <span className="badge badge-gray">{parts.length}개 부</span>}
                 </div>
                 {(() => {
-                  // 그룹 내 어느 부라도 작업 중이면 진행 배지를 보여준다.
                   const job = jobs.find(j => parts.some(p => p.id === j.meetingId))
                   return job
                     ? <span className="badge badge-accent"><span className="dot" />{JOB_LABELS[job.kind]}</span>
                     : <span className="badge badge-ok">확정</span>
                 })()}
               </div>
-              <div className="row">
-                <span className="muted">
+              <div className="row" style={{ paddingTop: 4, borderTop: '1px solid var(--border-soft)' }}>
+                <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {new Date(m.createdAt).toLocaleDateString('ko-KR')} · {formatTimestamp(m.durationSec)}
                 </span>
-                <button className="btn btn-ghost btn-sm" onClick={e => { e.stopPropagation(); void removeGroup(m) }}>삭제</button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={e => { e.stopPropagation(); void removeGroup(m) }}
+                >
+                  삭제
+                </button>
               </div>
             </div>
           ))}
         </div>
       )}
+
       {usage && usage.quota > 0 && (
-        <div style={{ marginTop: 24 }}>
-          <div className="progress" style={{ marginBottom: 6 }}>
+        <div className="card" style={{ marginTop: 24, padding: '14px 18px' }}>
+          <div className="row" style={{ marginBottom: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-sub)' }}>브라우저 저장 공간</span>
+            <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              저장 공간: {(usage.usage / 1e6).toFixed(1)}MB / {(usage.quota / 1e9).toFixed(1)}GB 사용 중
+            </span>
+          </div>
+          <div className="progress">
             <i style={{ width: `${Math.min(100, (usage.usage / usage.quota) * 100)}%` }} />
           </div>
-          <p className="muted">
-            저장 공간: {(usage.usage / 1e6).toFixed(1)}MB / {(usage.quota / 1e9).toFixed(1)}GB 사용 중
-          </p>
         </div>
       )}
     </div>

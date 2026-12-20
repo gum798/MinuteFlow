@@ -123,11 +123,13 @@ export default function Settings() {
   }
 
   return (
-    <div>
-      <h1>설정</h1>
-      <p className="sub">모든 설정과 키는 이 브라우저에만 저장되며 어떤 서버로도 전송되지 않습니다.</p>
+    <div className="settings-stack">
+      <div>
+        <h1>설정</h1>
+        <p className="sub">모든 설정과 키는 이 브라우저에만 저장되며 어떤 서버로도 전송되지 않습니다.</p>
+      </div>
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card">
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h2>계정 · 실시간 AI 코파일럿</h2>
           {auth.authenticated && auth.entitlement && (

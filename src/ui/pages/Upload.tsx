@@ -9,6 +9,7 @@ import { createUploadMeeting, replaceSegments, finishMeeting } from '../../core/
 import { cleanTranscriptSegments } from '../../core/meetingActions'
 import { applyCorrections } from '../../core/corrections'
 import type { DraftSegment } from '../../core/stt/types'
+import { IconUpload } from '../components/Icons'
 
 type Engine = 'whisper' | 'groq'
 
@@ -106,7 +107,7 @@ export default function Upload() {
           if (f) setFile(f)
         }}
       >
-        <div className="icon">↑</div>
+        <div className="icon"><IconUpload size={24} /></div>
         <div style={{ fontWeight: 700, color: 'var(--text-strong)' }}>
           {file ? file.name : '클릭하거나 파일을 끌어다 놓으세요'}
         </div>
