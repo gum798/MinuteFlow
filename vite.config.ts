@@ -44,7 +44,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['fake-indexeddb/auto', './src/test/setup.ts'],
-    // Playwright e2e는 vitest 대상에서 제외 (기본 exclude 유지)
-    exclude: [...configDefaults.exclude, 'e2e/**'],
+    // Playwright e2e 및 독립 worker 백엔드 테스트는 루트 vitest 대상에서 제외 (기본 exclude 유지)
+    exclude: [...configDefaults.exclude, 'e2e/**', 'worker/**'],
   },
 })

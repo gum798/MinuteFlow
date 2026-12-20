@@ -1,0 +1,28 @@
+# Copy this file to worker/.dev.vars for local development.
+AUTH_SECRET=replace-with-random-secret-at-least-32-chars
+APP_ORIGIN=http://localhost:5173
+BILLING_ENABLED=false
+DEV_AUTH_ECHO=true
+DEV_MOCK_PROVIDERS=true
+
+# Real-time STT (Deepgram Nova-3)
+DEEPGRAM_API_KEY=
+
+# 2-Stage Copilot AI & Google Search Grounding (Gemini)
+GEMINI_API_KEY=
+
+# Google OAuth (optional in local dev; email OTP works without it)
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# Resend Email OTP delivery (optional in local dev when DEV_AUTH_ECHO=true)
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=MinuteFlow <onboarding@resend.dev>
+
+# Polar Billing (sandbox or production)
+POLAR_ENV=sandbox
+POLAR_ACCESS_TOKEN=
+POLAR_WEBHOOK_SECRET=
+POLAR_PRODUCT_PRO_ID=
+POLAR_PRODUCT_TOPUP_5H_ID=
+POLAR_PRODUCT_TOPUP_20H_ID=

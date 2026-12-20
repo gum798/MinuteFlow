@@ -6,6 +6,7 @@
 // 부 후처리와 최종 요약이 서로 겹치지 않게 자연히 순서가 정해진다. fire-and-forget으로 호출된다.
 
 import { retranscribeMeeting, diarizeMeeting, retranscribeGroup, diarizeGroup, summarizeMeeting, summarizeGroup } from './meetingActions'
+import { getSegments } from './store/meetings'
 import { dlog } from './debug'
 import type { SummaryTemplate } from './summarize/prompts'
 
@@ -61,7 +62,33 @@ export async function runPartPipeline(meetingId: string): Promise<boolean> {
 }
 
 /**
+ * 전 부의 확정 세그먼트가 이미 실시간 클라우드 AI 전사('live-cloud')로 저장되어 있는지 판별한다.
+ * 빈 세그먼트면 false를 반환한다(기존 테스트·일반 녹음은 재전사 경로 유지).
+ */
+export async function hasLiveCloudSegments(partIds: string[]): Promise<{ allLiveCloud: boolean; allHaveSpeakers: boolean }> {
+  try {
+    let totalFinals = 0
+    let allLiveCloud = true
+    let allHaveSpeakers = true
+    for (const id of partIds) {
+      const finals = (await getSegments(id)).filter(s => s.isFinal)
+      if (finals.length === 0) return { allLiveCloud: false, allHaveSpeakers: false }
+      totalFinals += finals.length
+      if (!finals.every(s => s.source === 'live-cloud')) allLiveCloud = false
+      if (!finals.every(s => Boolean(s.speaker))) allHaveSpeakers = false
+    }
+    return {
+      allLiveCloud: totalFinals > 0 && allLiveCloud,
+      allHaveSpeakers: totalFinals > 0 && allHaveSpeakers,
+    }
+  } catch {
+    return { allLiveCloud: false, allHaveSpeakers: false }
+  }
+}
+
+/**
  * 최종 파이프라인(세션 종료·자동 정리).
+ * - live-cloud 전사가 이미 확보되어 있으면 로컬 Whisper 재전사(화자 포함 시 화자 구분도)를 건너뛰고 즉시 요약한다.
  * - 여러 부면 전체를 통합 재전사(retranscribeGroup)·화자 구분(diarizeGroup) 후 summarizeGroup.
  * - 단일 부면 마지막 부만 후처리(runPartPipeline, too-long 가드 포함) 후 summarizeMeeting.
  * - 진행/결과는 마지막 부 화면에 표시된다(runJob은 마지막 부 id에 싣는다).
@@ -72,7 +99,17 @@ export async function runFinalPipeline(partIds: string[], template: SummaryTempl
   // 재전사·화자 구분 — 한 단계가 실패해도 내부에서 잡고 다음으로 넘어간다.
   // skipped=true면 녹음이 너무 길어 이 두 단계를 건너뛴 것(요약은 기존 자막으로 계속 진행).
   let skipped = false
-  if (partIds.length > 1) {
+  const liveInfo = await hasLiveCloudSegments(partIds)
+  if (liveInfo.allLiveCloud) {
+    dlog('pipeline', `live-cloud 전사 감지 — 로컬 재전사 생략 (allHaveSpeakers=${liveInfo.allHaveSpeakers})`)
+    if (!liveInfo.allHaveSpeakers) {
+      if (partIds.length > 1) {
+        try { await diarizeGroup(partIds) } catch (e) { dlog('pipeline', '그룹 화자 구분 실패', e) }
+      } else {
+        try { await diarizeMeeting(lastId) } catch (e) { dlog('pipeline', '화자 구분 실패', e) }
+      }
+    }
+  } else if (partIds.length > 1) {
     // 그룹: 전 부를 통합 재전사·화자 구분(엔진 1회 로드, 한 번에 한 부 디코딩).
     dlog('pipeline', `그룹 통합 처리 시작 (${partIds.length}부)`)
     try { await retranscribeGroup(partIds) } catch (e) { dlog('pipeline', '그룹 재전사 실패', e) }
@@ -101,13 +138,21 @@ export async function runFinalPipeline(partIds: string[], template: SummaryTempl
       'no-content': `${skipNote} 요약할 대화 내용이 충분하지 않았습니다.`,
       error: '녹음이 너무 길어 재전사·화자 구분을 건너뛰었고, 요약 중 문제가 있었어요. 다시 시도해주세요.',
     }
-    : {
-      done: '자동 정리가 끝났어요 — 회의록·화자·요약이 준비됐습니다.',
-      'no-key': '재전사·화자 구분을 끝냈어요. AI 요약은 설정에 Gemini 키를 넣으면 자동으로 됩니다.',
-      'no-segments': '재전사·화자 구분을 끝냈어요. 요약할 대화 내용이 충분하지 않았습니다.',
-      'no-content': '재전사·화자 구분을 끝냈어요. 요약할 대화 내용이 충분하지 않았습니다.',
-      error: '자동 정리 중 문제가 있었어요. 회의록에서 다시 시도해주세요.',
-    })[outcome]
+    : liveInfo.allLiveCloud
+      ? {
+        done: '실시간 AI 전사를 바탕으로 요약이 준비됐어요.',
+        'no-key': '실시간 AI 전사가 저장됐어요. AI 요약은 로그인하거나 Gemini 키를 넣으면 됩니다.',
+        'no-segments': '실시간 AI 전사는 저장됐어요. 요약할 대화 내용이 충분하지 않았습니다.',
+        'no-content': '실시간 AI 전사는 저장됐어요. 요약할 대화 내용이 충분하지 않았습니다.',
+        error: '요약 중 문제가 있었어요. 회의록에서 다시 시도해주세요.',
+      }
+      : {
+        done: '자동 정리가 끝났어요 — 회의록·화자·요약이 준비됐습니다.',
+        'no-key': '재전사·화자 구분을 끝냈어요. AI 요약은 설정에 Gemini 키를 넣으면 자동으로 됩니다.',
+        'no-segments': '재전사·화자 구분을 끝냈어요. 요약할 대화 내용이 충분하지 않았습니다.',
+        'no-content': '재전사·화자 구분을 끝냈어요. 요약할 대화 내용이 충분하지 않았습니다.',
+        error: '자동 정리 중 문제가 있었어요. 회의록에서 다시 시도해주세요.',
+      })[outcome]
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('minuteflow:pipeline-done', { detail: { meetingId: lastId, outcome, message } }))
   }

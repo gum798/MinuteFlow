@@ -4,6 +4,8 @@
 // 표면화하므로 여기서 별도 알림을 하지 않는다 — 안내(alert)는 호출부(Meeting)가 반환값으로 판단.
 
 import { getMeetingAudio, getMeeting, getSegments, replaceAudio, replaceSegments, applySpeakers, updateSpeakerNames, saveSummary, updateMeetingTitle, deleteSummaries } from './store/meetings'
+import { getInsights, getGroupInsights } from './store/insights'
+import { getApiBaseUrl, getAuthHeaders, getAuthState } from './auth/client'
 import { runJob } from './jobs'
 import { loadSettings } from './settings'
 import { applyCorrections } from './corrections'
@@ -402,28 +404,52 @@ export async function diarizeGroup(partIds: string[], numSpeakers?: number): Pro
   return result
 }
 
+async function summarizeViaCloud(prompt: string): Promise<{ markdown: string; provider: string }> {
+  const base = getApiBaseUrl()
+  const res = await fetch(`${base}/v1/summarize`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ prompt }),
+  })
+  const data = (await res.json().catch(() => ({}))) as { markdown?: string; provider?: string; error?: string }
+  if (!res.ok || !data.markdown) throw new Error(data.error ?? `클라우드 요약 실패 (${res.status})`)
+  return { markdown: data.markdown, provider: data.provider ?? 'gemini-cloud' }
+}
+
 /**
- * AI 요약(Gemini). 키가 없으면 'no-key', 회의가 없으면 'no-segments',
+ * AI 요약(Gemini BYOK 또는 로그인된 클라우드 코파일럿). 키도 로그인도 없으면 'no-key', 회의가 없으면 'no-segments',
  * 요약할 만한 실제 대화가 없으면(무음·'-'뿐) 'no-content', 그 외 'done'.
  * 기본 제목이면 AI가 제안한 제목으로 갱신한다(사용자 지정 제목·요약 도중 변경은 건드리지 않음).
  */
 export async function summarizeMeeting(meetingId: string, template: SummaryTemplate): Promise<'done' | 'no-key' | 'no-segments' | 'no-content'> {
   const apiKey = loadSettings().geminiApiKey
-  if (!apiKey.trim()) return 'no-key'
+  const canUseCloud = !apiKey.trim() && Boolean(getApiBaseUrl()) && getAuthState().authenticated
+  if (!apiKey.trim() && !canUseCloud) return 'no-key'
   const meeting = await getMeeting(meetingId)
   if (!meeting) return 'no-segments'
   const segments = (await getSegments(meetingId)).filter(s => s.isFinal)
   // 무의미 전사 가드: 세그먼트가 없거나 의미 문자가 부족하면 요약·제목 생성을 하지 않는다(잡도 안 뜸).
   if (!hasMeaningfulTranscript(segments)) return 'no-content'
+  const insights = (await getInsights(meetingId)).filter(i => !i.dismissed)
   await runJob(meetingId, 'summarize', async setStatus => {
     setStatus('요약 중…')
     // 제목이 자동 생성 기본값이면 AI에게 내용 기반 제목을 함께 요청한다(사용자 지정 제목은 불변).
     const wantTitle = isDefaultTitle(meeting.title)
-    const prompt = buildSummaryPrompt(template, meeting, segments, { suggestTitle: wantTitle })
+    const prompt = buildSummaryPrompt(template, meeting, segments, { suggestTitle: wantTitle, insights })
     // 스트리밍 누적 길이를 진행 표시로 — 긴 회의도 멈춘 듯 보이지 않게.
-    const raw = await summarizeWithGemini(prompt, apiKey, { onDelta: acc => setStatus(`요약 생성 중… (${acc.length}자)`) })
+    let raw: string
+    let provider = 'gemini-3.5-flash'
+    if (apiKey.trim()) {
+      raw = await summarizeWithGemini(prompt, apiKey, { onDelta: acc => setStatus(`요약 생성 중… (${acc.length}자)`) })
+    } else {
+      setStatus('클라우드 AI로 요약 중…')
+      const cloud = await summarizeViaCloud(prompt)
+      raw = cloud.markdown
+      provider = cloud.provider
+    }
     const { title: aiTitle, body } = wantTitle ? extractSuggestedTitle(raw) : { title: null, body: raw }
-    await saveSummary(meetingId, template, body, 'gemini-3.5-flash')
+    await saveSummary(meetingId, template, body, provider)
     // AI가 형식을 지켜 제목을 냈을 때만 반영 — 요약 도중 사용자가 제목을 고쳤으면(기본값 아님) 건드리지 않음.
     if (wantTitle && aiTitle) {
       const fresh = await getMeeting(meetingId)
@@ -436,7 +462,7 @@ export async function summarizeMeeting(meetingId: string, template: SummaryTempl
 }
 
 /**
- * 여러 부(part)를 통합해 하나의 회의록으로 요약한다(Gemini). 키가 없으면 'no-key',
+ * 여러 부(part)를 통합해 하나의 회의록으로 요약한다(Gemini BYOK 또는 로그인된 클라우드 코파일럿). 키도 로그인도 없으면 'no-key',
  * 모든 부를 합쳐도 요약할 만한 실제 대화가 없으면 'no-content', 그 외 'done'.
  * 진행 상태와 결과(요약·AI 제목)는 모두 **마지막 부**에 싣는다 — 종료 후 도착하는 화면이 마지막 부이므로.
  */
@@ -444,7 +470,8 @@ export async function summarizeGroup(
   partIds: string[], template: SummaryTemplate,
 ): Promise<'done' | 'no-key' | 'no-content'> {
   const apiKey = loadSettings().geminiApiKey
-  if (!apiKey.trim()) return 'no-key'
+  const canUseCloud = !apiKey.trim() && Boolean(getApiBaseUrl()) && getAuthState().authenticated
+  if (!apiKey.trim() && !canUseCloud) return 'no-key'
   // 모든 부의 meeting + 확정 세그먼트를 순서대로 로드한다(없는 부는 건너뛴다).
   const parts: { meeting: Meeting; segments: TranscriptSegment[] }[] = []
   for (const id of partIds) {
@@ -456,15 +483,25 @@ export async function summarizeGroup(
   if (parts.length === 0) return 'no-content'
   // 합산 무의미 전사 가드 — 전 부를 합쳐도 대화가 부족하면 요약하지 않는다.
   if (!hasMeaningfulTranscript(parts.flatMap(p => p.segments))) return 'no-content'
+  const insights = (await getGroupInsights(parts.map(p => p.meeting))).filter(i => !i.dismissed)
 
   const last = parts[parts.length - 1].meeting
   await runJob(last.id, 'summarize', async setStatus => {
     setStatus('통합 요약 중…')
     const wantTitle = isDefaultTitle(last.title)
-    const prompt = buildGroupSummaryPrompt(template, parts, { suggestTitle: wantTitle })
-    const raw = await summarizeWithGemini(prompt, apiKey, { onDelta: acc => setStatus(`통합 요약 생성 중… (${acc.length}자)`) })
+    const prompt = buildGroupSummaryPrompt(template, parts, { suggestTitle: wantTitle, insights })
+    let raw: string
+    let provider = 'gemini-3.5-flash'
+    if (apiKey.trim()) {
+      raw = await summarizeWithGemini(prompt, apiKey, { onDelta: acc => setStatus(`통합 요약 생성 중… (${acc.length}자)`) })
+    } else {
+      setStatus('클라우드 AI로 통합 요약 중…')
+      const cloud = await summarizeViaCloud(prompt)
+      raw = cloud.markdown
+      provider = cloud.provider
+    }
     const { title: aiTitle, body } = wantTitle ? extractSuggestedTitle(raw) : { title: null, body: raw }
-    await saveSummary(last.id, template, body, 'gemini-3.5-flash')
+    await saveSummary(last.id, template, body, provider)
     if (wantTitle && aiTitle) {
       const fresh = await getMeeting(last.id)
       if (fresh && isDefaultTitle(fresh.title)) {

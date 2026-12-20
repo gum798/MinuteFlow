@@ -58,6 +58,26 @@ test('summaries를 넘기면 AI 요약 섹션을 전사 앞에 넣는다', () =>
   expect(toMarkdown(meeting, segments)).not.toContain('## AI 요약')
 })
 
+test('insights를 넘기면 실시간 팩트체크 및 참고 정보 섹션을 포함한다', () => {
+  const md = toMarkdown(meeting, segments, [], [
+    {
+      meetingId: 'm1',
+      timestampSec: 12,
+      kind: 'factcheck',
+      verdict: 'verified',
+      title: '수치 일치',
+      body: '공식 문서와 일치합니다.',
+      sources: [{ title: 'Docs', url: 'https://example.com/docs', domain: 'example.com' }],
+      pinned: true,
+      createdAt: 1,
+    },
+  ])
+  expect(md).toContain('## 실시간 팩트체크 및 참고 정보')
+  expect(md).toContain('[verified]')
+  expect(md).toContain('수치 일치')
+  expect(md).toContain('https://example.com/docs')
+})
+
 test('exportFilename은 날짜 프리픽스와 안전한 파일명', () => {
   expect(exportFilename(meeting, 'md')).toBe('2026-07-06-주간회의.md')
   expect(exportFilename({ ...meeting, title: 'a/b:c' }, 'txt')).toBe('2026-07-06-a_b_c.txt')

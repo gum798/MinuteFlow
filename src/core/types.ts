@@ -1,4 +1,31 @@
-export type SttSource = 'webspeech' | 'whisper' | 'groq'
+export type SttSource = 'webspeech' | 'whisper' | 'groq' | 'live-cloud'
+
+export type CopilotMode = 'meeting' | 'sales' | 'interview' | 'lecture' | 'general'
+export type CopilotIntensity = 'quiet' | 'balanced' | 'active'
+export type InsightKind = 'factcheck' | 'term' | 'info' | 'question' | 'risk' | 'answer'
+export type FactVerdict = 'verified' | 'partially_true' | 'false' | 'unverified'
+
+export interface InsightSource {
+  title: string
+  url: string
+  domain?: string
+}
+
+export interface LiveInsight {
+  id?: number
+  remoteId?: string
+  meetingId: string
+  timestampSec: number
+  kind: InsightKind
+  verdict?: FactVerdict
+  claim?: string
+  title: string
+  body: string
+  sources: InsightSource[]
+  pinned?: boolean
+  dismissed?: boolean
+  createdAt: number
+}
 
 export interface Meeting {
   id: string

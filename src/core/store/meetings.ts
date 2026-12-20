@@ -212,10 +212,11 @@ export async function deleteMeetingAudio(ids: string[]): Promise<void> {
 }
 
 export async function deleteMeeting(id: string): Promise<void> {
-  await db.transaction('rw', [db.meetings, db.audioChunks, db.transcriptSegments, db.summaries], async () => {
+  await db.transaction('rw', [db.meetings, db.audioChunks, db.transcriptSegments, db.summaries, db.liveInsights], async () => {
     await db.audioChunks.where('meetingId').equals(id).delete()
     await db.transcriptSegments.where('meetingId').equals(id).delete()
     await db.summaries.where('meetingId').equals(id).delete()
+    await db.liveInsights.where('meetingId').equals(id).delete()
     await db.meetings.delete(id)
   })
 }

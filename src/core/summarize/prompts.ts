@@ -1,4 +1,4 @@
-import type { Meeting, TranscriptSegment } from '../types'
+import type { LiveInsight, Meeting, TranscriptSegment } from '../types'
 import { formatTimestamp } from '../format'
 
 export type SummaryTemplate = 'minutes' | 'brief' | 'timeline'
@@ -49,9 +49,27 @@ function transcriptLines(meeting: Meeting, segments: TranscriptSegment[]): strin
   })
 }
 
+function insightBlock(insights?: LiveInsight[]): string[] {
+  const usable = (insights ?? []).filter(i => !i.dismissed)
+  if (usable.length === 0) return []
+  const prioritized = [...usable].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || a.timestampSec - b.timestampSec)
+  const lines = prioritized.slice(0, 20).map(i => {
+    const tag = i.kind === 'factcheck' && i.verdict ? `팩트체크:${i.verdict}` : i.kind
+    const pin = i.pinned ? ' [고정]' : ''
+    const src = i.sources[0]?.url ? ` (출처: ${i.sources[0].url})` : ''
+    return `- [${formatTimestamp(i.timestampSec)}] (${tag})${pin} ${i.title}: ${i.body}${src}`
+  })
+  return [
+    '',
+    '--- 회의 중 확인된 실시간 팩트체크 및 참고 정보 ---',
+    '아래 내용이 있으면 회의록 마지막에 `## 팩트체크 및 참고 사항` 섹션으로 간결히 정리한다.',
+    ...lines,
+  ]
+}
+
 export function buildSummaryPrompt(
   template: SummaryTemplate, meeting: Meeting, segments: TranscriptSegment[],
-  opts?: { suggestTitle?: boolean },
+  opts?: { suggestTitle?: boolean; insights?: LiveInsight[] },
 ): string {
   // 기본 제목(자동 생성)은 프롬프트에 넣지 않는다 — 모델이 무의미한 제목을 헤딩으로 메아리치는 것 방지
   const titleMeta = isDefaultTitle(meeting.title) ? [] : [`회의 제목: ${meeting.title}`]
@@ -66,6 +84,7 @@ export function buildSummaryPrompt(
     '',
     '--- 전사문 ---',
     ...transcriptLines(meeting, segments),
+    ...insightBlock(opts?.insights),
   ].join('\n')
 }
 
@@ -77,7 +96,7 @@ export function buildSummaryPrompt(
 export function buildGroupSummaryPrompt(
   template: SummaryTemplate,
   parts: { meeting: Meeting; segments: TranscriptSegment[] }[],
-  opts?: { suggestTitle?: boolean },
+  opts?: { suggestTitle?: boolean; insights?: LiveInsight[] },
 ): string {
   const sections = parts.flatMap((part, i) => {
     const n = part.meeting.partIndex ?? i + 1
@@ -100,6 +119,7 @@ export function buildGroupSummaryPrompt(
     `길이: ${formatTimestamp(totalDuration)}`,
     '',
     ...sections,
+    ...insightBlock(opts?.insights),
   ].join('\n')
 }
 

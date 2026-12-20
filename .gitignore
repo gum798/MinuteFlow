@@ -4,4 +4,6 @@ dev-dist/
 playwright-report/
 test-results/
 *.local
+.dev.vars
+.wrangler/
 .DS_Store

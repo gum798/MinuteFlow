@@ -6,6 +6,7 @@ test('저장된 값이 없으면 기본값', () => {
   expect(loadSettings()).toEqual({
     groqApiKey: '', whisperModel: 'onnx-community/whisper-large-v3-turbo', language: 'ko',
     geminiApiKey: '', autoPipeline: true, splitMinutes: 30, corrections: [],
+    copilotApiUrl: '', copilotMode: 'meeting', copilotIntensity: 'balanced', captureTabAudio: false,
   })
 })
 

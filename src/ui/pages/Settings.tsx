@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { loadSettings, saveSettings, type WhisperModelId } from '../../core/settings'
+import { subscribeAuth, getAuthState, refreshAuth, logout, getApiBaseUrl } from '../../core/auth/client'
+import { createCustomerPortal } from '../../core/billing/client'
+import { AuthModal } from '../components/AuthModal'
+import { UpgradeModal } from '../components/UpgradeModal'
 import { verifyGeminiKey, type GeminiKeyStatus } from '../../core/summarize/gemini'
 import { upsertCorrection, type Correction } from '../../core/corrections'
 import { detectWebGPU } from '../../core/stt/whisperLocal'
@@ -26,9 +30,57 @@ export default function Settings() {
   const [newTo, setNewTo] = useState('')
   const [verifying, setVerifying] = useState(false)
   const [keyStatus, setKeyStatus] = useState<GeminiKeyStatus | null>(null)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  const [billingToast, setBillingToast] = useState<string | null>(null)
+  const [portalBusy, setPortalBusy] = useState(false)
+  const auth = useSyncExternalStore(subscribeAuth, getAuthState)
 
   useEffect(() => { void detectWebGPU().then(setWebgpu) }, [])
   useEffect(() => { void getStorageBreakdown().then(setStorage) }, [])
+  useEffect(() => {
+    if (getApiBaseUrl()) void refreshAuth()
+  }, [])
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const billingStatus = params.get('billing')
+    if (!billingStatus) return
+    params.delete('billing')
+    params.delete('checkout_id')
+    const qs = params.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
+    if (billingStatus === 'success') {
+      setBillingToast('결제가 완료되었습니다! 반영까지 몇 초 걸릴 수 있어요.')
+      if (getApiBaseUrl()) {
+        void refreshAuth()
+        const t = setTimeout(() => void refreshAuth(), 2000)
+        const hide = setTimeout(() => setBillingToast(null), 5000)
+        return () => { clearTimeout(t); clearTimeout(hide) }
+      }
+    } else if (billingStatus === 'canceled') {
+      setBillingToast('결제가 취소되었습니다.')
+      const hide = setTimeout(() => setBillingToast(null), 3500)
+      return () => clearTimeout(hide)
+    }
+  }, [])
+
+  async function openPortal() {
+    setPortalBusy(true)
+    const res = await createCustomerPortal()
+    setPortalBusy(false)
+    if (res.ok && res.portalUrl) {
+      window.location.assign(res.portalUrl)
+    } else {
+      window.alert(res.error ?? '고객 포털을 열지 못했습니다.')
+    }
+  }
+
+  function planLabel(plan: string): string {
+    if (plan === 'beta_pro') return 'Beta Pro'
+    if (plan === 'pro') return 'Pro'
+    if (plan === 'free_trial') return '무료 체험'
+    return 'Free'
+  }
 
   // 저장 전 현재 입력한 키가 실제로 동작하는지 확인한다(요약 할당량 미소모, models.list).
   async function checkKey() {
@@ -74,6 +126,70 @@ export default function Settings() {
     <div>
       <h1>설정</h1>
       <p className="sub">모든 설정과 키는 이 브라우저에만 저장되며 어떤 서버로도 전송되지 않습니다.</p>
+
+      <section className="card" style={{ marginTop: 22 }}>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <h2>계정 · 실시간 AI 코파일럿</h2>
+          {auth.authenticated && auth.entitlement && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span className={`badge ${auth.entitlement.canStartLive ? 'badge-ok' : 'badge-warn'}`}>
+                {planLabel(auth.entitlement.plan)}
+              </span>
+              {auth.entitlement.cancelAtPeriodEnd && (
+                <span className="badge badge-warn">취소 예정</span>
+              )}
+            </div>
+          )}
+        </div>
+        {!getApiBaseUrl() ? (
+          <p className="hint" style={{ marginTop: 8 }}>
+            실시간 STT·팩트체크·대화 도움 기능을 쓰려면 아래 고급 설정에서 백엔드 API 서버 주소를 입력해주세요. (기존 기능은 서버 없이 무료)
+          </p>
+        ) : auth.authenticated && auth.user ? (
+          <div style={{ marginTop: 10 }}>
+            <p className="sub" style={{ margin: '0 0 8px' }}>
+              로그인됨: <strong>{auth.user.email}</strong>
+            </p>
+            {auth.entitlement && (
+              <>
+                {auth.entitlement.monthlyLimitSec > 0 && (
+                  <div className="progress" style={{ marginBottom: 6 }}>
+                    <i style={{ width: `${Math.min(100, (auth.entitlement.usedThisPeriodSec / auth.entitlement.monthlyLimitSec) * 100)}%` }} />
+                  </div>
+                )}
+                <p className="muted" style={{ margin: '0 0 10px' }}>
+                  {auth.entitlement.monthlyLimitSec > 0
+                    ? `이번 달 사용 ${Math.floor(auth.entitlement.usedThisPeriodSec / 60)}분 / ${Math.floor(auth.entitlement.monthlyLimitSec / 60)}분 · `
+                    : ''}
+                  총 남음 {Math.floor(auth.entitlement.remainingSec / 60)}분
+                  {auth.entitlement.topupRemainingSec > 0 && ` (충전·체험 크레딧 ${Math.floor(auth.entitlement.topupRemainingSec / 60)}분 포함)`}
+                  {!auth.billingEnabled && ' · 결제(Polar) 연동 전 베타 무료 제공'}
+                </p>
+              </>
+            )}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setUpgradeModalOpen(true)}>
+                플랜 업그레이드 · 시간 충전
+              </button>
+              {auth.entitlement?.hasCustomerPortal && (
+                <button type="button" className="btn btn-outline btn-sm" disabled={portalBusy} onClick={() => void openPortal()}>
+                  {portalBusy ? '여는 중…' : '구독·결제 관리 (Polar)'}
+                </button>
+              )}
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => void logout()}>로그아웃</button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ marginTop: 10 }}>
+            <p className="hint" style={{ marginTop: 0 }}>
+              Google 또는 이메일 코드로 로그인하면 실시간 AI 코파일럿을 시작할 수 있습니다.
+            </p>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setAuthModalOpen(true)}>
+              로그인 / 시작하기
+            </button>
+          </div>
+        )}
+      </section>
 
       <section className="card" style={{ marginTop: 22 }}>
         <h2>AI 요약 키 (Gemini)</h2>
@@ -230,13 +346,41 @@ export default function Settings() {
             </select>
           </div>
         </section>
+
+        <section className="card" style={{ marginTop: 16 }}>
+          <h2>실시간 AI 백엔드 주소</h2>
+          <p className="hint">로컬 테스트 시 예: <code>http://127.0.0.1:8787</code> (비워두면 오프라인 무료 모드만 사용)</p>
+          <div className="field" style={{ marginTop: 10 }}>
+            <label htmlFor="copilot-api-url">API 서버 URL</label>
+            <input
+              id="copilot-api-url"
+              type="url"
+              className="input"
+              placeholder="http://127.0.0.1:8787"
+              value={form.copilotApiUrl}
+              onChange={e => setForm({ ...form, copilotApiUrl: e.target.value })}
+            />
+          </div>
+        </section>
       </details>
+
+      <AuthModal
+        open={authModalOpen}
+        googleEnabled={auth.googleEnabled}
+        onClose={() => setAuthModalOpen(false)}
+      />
+      <UpgradeModal
+        open={upgradeModalOpen}
+        hasCustomerPortal={auth.entitlement?.hasCustomerPortal}
+        onClose={() => setUpgradeModalOpen(false)}
+      />
 
       <p style={{ marginTop: 18 }}>
         <button className="btn btn-primary" onClick={save}>저장</button>
       </p>
       {toast && <div className="toast">저장되었습니다</div>}
       {cacheToast && <div className="toast">캐시를 비웠어요</div>}
+      {billingToast && <div className="toast">{billingToast}</div>}
     </div>
   )
 }

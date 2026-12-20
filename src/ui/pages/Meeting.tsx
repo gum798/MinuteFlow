@@ -1,7 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import type { Meeting, TranscriptSegment, Summary } from '../../core/types'
+import type { Meeting, TranscriptSegment, Summary, LiveInsight } from '../../core/types'
 import { getMeeting, getMeetingGroup, getSegments, getMeetingAudio, updateMeetingTitle, updateSpeakerNames, softDeleteMeeting, restoreMeeting, purgeMeeting, deleteMeetingAudio, getSummaries, replaceSegments } from '../../core/store/meetings'
+import { getGroupInsights, togglePinInsight } from '../../core/store/insights'
+import { getAuthState, getApiBaseUrl } from '../../core/auth/client'
+import { InsightCard } from '../components/InsightCard'
 import { subscribeJobs, getJobs, type JobDoneDetail } from '../../core/jobs'
 import { useUndoToast } from '../UndoToast'
 import { Markdown } from '../Markdown'
@@ -42,6 +45,7 @@ export default function MeetingPage() {
   const [title, setTitle] = useState('')
   const [audioAvailable, setAudioAvailable] = useState(false)
   const [summaries, setSummaries] = useState<Summary[]>([])
+  const [insights, setInsights] = useState<LiveInsight[]>([])
   const [template, setTemplate] = useState<SummaryTemplate>('minutes')
   const [copyToast, setCopyToast] = useState(false)
   // 자동 정리 재진입 방지: 클릭하면 잠그고 파이프라인이 끝나면 푼다. 전역 job이 뜨기 전·단계 사이의
@@ -67,12 +71,20 @@ export default function MeetingPage() {
       if (m) {
         setTitle(m.title)
         const g = await getMeetingGroup(m)
+        const [unified, audio, sums, ins] = await Promise.all([
+          loadUnifiedSegments(g),
+          getMeetingAudio(id),
+          getSummaries(id),
+          getGroupInsights(g),
+        ])
         setGroup(g)
-        setSegments(await loadUnifiedSegments(g))
-        setAudioAvailable((await getMeetingAudio(id)) !== null)
-        setSummaries(await getSummaries(id))
+        setSegments(unified)
+        setAudioAvailable(audio !== null)
+        setSummaries(sums)
+        setInsights(ins.filter(i => !i.dismissed))
       } else {
         setGroup([])
+        setInsights([])
       }
     })()
   }, [id])
@@ -92,6 +104,7 @@ export default function MeetingPage() {
           setGroup(g)
           setSegments(await loadUnifiedSegments(g))
           setSummaries(await getSummaries(id))
+          setInsights((await getGroupInsights(g)).filter(i => !i.dismissed))
           setMeeting(m2); setTitle(m2.title)
         }
       })()
@@ -117,7 +130,7 @@ export default function MeetingPage() {
 
   function exportAs(format: 'md' | 'txt') {
     if (!meeting) return
-    const content = format === 'md' ? toMarkdown(meeting, segments, summaries) : toPlainText(meeting, segments)
+    const content = format === 'md' ? toMarkdown(meeting, segments, summaries, insights) : toPlainText(meeting, segments)
     const type = format === 'md' ? 'text/markdown' : 'text/plain'
     downloadBlob(exportFilename(meeting, format), new Blob([content], { type }))
   }
@@ -317,6 +330,14 @@ export default function MeetingPage() {
     })
   }
 
+  async function toggleInsightPin(insightId: number) {
+    const target = insights.find(i => i.id === insightId)
+    if (!target) return
+    const nextPinned = !target.pinned
+    setInsights(prev => prev.map(i => (i.id === insightId ? { ...i, pinned: nextPinned } : i)))
+    await togglePinInsight(insightId, nextPinned)
+  }
+
   return (
     <div>
       <p><Link to="/">← 홈</Link></p>
@@ -332,7 +353,13 @@ export default function MeetingPage() {
         <span className="muted">길이: {formatTimestamp(totalDurationSec)}</span>
         {segments.length > 0 && (
           <span className={`badge ${segments[0].source === 'webspeech' ? 'badge-gray' : 'badge-accent'}`}>
-            {segments[0].source === 'webspeech' ? '실시간 자막' : segments[0].source === 'whisper' ? 'Whisper 전사' : 'Groq 전사'}
+            {segments[0].source === 'webspeech'
+              ? '실시간 자막'
+              : segments[0].source === 'live-cloud'
+                ? '실시간 AI 전사'
+                : segments[0].source === 'whisper'
+                  ? 'Whisper 전사'
+                  : 'Groq 전사'}
           </span>
         )}
       </div>
@@ -399,7 +426,7 @@ export default function MeetingPage() {
                     <option key={t} value={t}>{TEMPLATE_LABELS[t]}</option>
                   ))}
                 </select>
-                {loadSettings().geminiApiKey.trim()
+                {(loadSettings().geminiApiKey.trim() || (Boolean(getApiBaseUrl()) && getAuthState().authenticated))
                   ? (
                     <button className="btn btn-outline btn-sm" disabled={job !== null} onClick={() => void runSummarize()}>
                       {job?.kind === 'summarize' ? (job.status || '요약 중…') : 'AI 요약'}
@@ -419,6 +446,23 @@ export default function MeetingPage() {
           <div className="md-body" style={{ marginTop: 8 }}><Markdown text={s.markdown} /></div>
         </section>
       ))}
+      {insights.length > 0 && (
+        <section className="card" aria-label="실시간 팩트체크 및 도움 정보" style={{ marginBottom: 12 }}>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <h2>실시간 팩트체크 · 도움 정보</h2>
+            <span className="hint">{insights.length}개</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {insights.map((item, idx) => (
+              <InsightCard
+                key={item.id ?? item.remoteId ?? idx}
+                insight={item}
+                onTogglePin={id => void toggleInsightPin(id)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
       {segments.length === 0 ? (
         <p className="sub">
           {audioAvailable

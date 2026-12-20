@@ -7,6 +7,19 @@ import { pickMimeType } from './mime'
 import { ChunkedRecorder } from './chunkedRecorder'
 import { createWakeLockManager } from './wakeLock'
 import { getSpeechRecognitionCtor, WebSpeechEngine } from '../stt/webSpeech'
+import { acquireMixedAudioStream, startPcmCapture, type PcmCaptureHandle } from '../stt/pcmCapture'
+import { LiveCopilotClient } from '../copilot/liveClient'
+import { __copilotInternal } from '../copilot/store'
+import { upsertInsightByRemoteId } from '../store/insights'
+import { updateEntitlementRemaining } from '../auth/client'
+import type { CopilotIntensity, CopilotMode } from '../types'
+
+export interface StartRecordingOpts {
+  livePro?: boolean
+  mode?: CopilotMode
+  intensity?: CopilotIntensity
+  captureTabAudio?: boolean
+}
 
 export interface RecordingState {
   phase: 'idle' | 'recording' | 'stopping'
@@ -40,6 +53,9 @@ interface Session {
   partIndex: number
   recorder: ChunkedRecorder
   engine: WebSpeechEngine | null
+  liveClient: LiveCopilotClient | null
+  pcmCapture: PcmCaptureHandle | null
+  streamCleanup: () => void
   wakeLock: ReturnType<typeof createWakeLockManager>
   stream: MediaStream
   mimeType: string | undefined
@@ -276,21 +292,36 @@ async function cleanup(): Promise<void> {
   session = null
   window.removeEventListener('beforeunload', beforeUnloadHandler)
   clearInterval(s.timer)
-  // 스펙 §6 종료 순서: recorder.stop() → engine.stop() → wakeLock.disable()
+  // 스펙 §6 종료 순서: recorder.stop() → engine/copilot stop → wakeLock.disable()
   await s.recorder.stop().catch(() => {})
   s.engine?.stop()
+  s.pcmCapture?.stop()
+  if (s.liveClient) {
+    s.liveClient.close()
+    __copilotInternal.stop()
+  }
   await s.wakeLock.disable().catch(() => {})
-  s.stream.getTracks().forEach(t => t.stop())
+  s.streamCleanup()
   s.levelMeter.close()
 }
 
-export async function startRecording(): Promise<void> {
+export async function startRecording(opts: StartRecordingOpts = {}): Promise<void> {
   if (snapshot.phase !== 'idle') return // 이미 recording/stopping → no-op
 
   set({ error: null })
   let stream: MediaStream
+  let streamCleanup: () => void = () => {}
+  let hasTabAudio = false
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    if (opts.livePro) {
+      const mixed = await acquireMixedAudioStream(Boolean(opts.captureTabAudio))
+      stream = mixed.stream
+      streamCleanup = mixed.cleanup
+      hasTabAudio = mixed.hasTabAudio
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      streamCleanup = () => stream.getTracks().forEach(t => t.stop())
+    }
   } catch {
     set({ error: '마이크를 사용할 수 없습니다. 브라우저 권한을 확인해주세요.' })
     return
@@ -300,7 +331,8 @@ export async function startRecording(): Promise<void> {
   let timer: ReturnType<typeof setInterval> | undefined
   let wakeLock: ReturnType<typeof createWakeLockManager> | undefined
   try {
-    const meeting = await createMeeting()
+    const settings = loadSettings()
+    const meeting = await createMeeting(opts.livePro ? settings.language : undefined)
     const mimeType = pickMimeType()
     const pendingWrites: Promise<void>[] = []
     // 각 레코더는 정확히 한 부(part)에만 쓴다 — meeting.id·pendingWrites를 클로저에 고정한다.
@@ -314,23 +346,144 @@ export async function startRecording(): Promise<void> {
     }, { mimeType })
 
     let engine: WebSpeechEngine | null = null
-    const sttCtor = getSpeechRecognitionCtor()
-    if (sttCtor) {
-      engine = new WebSpeechEngine(sttCtor, meeting.language, {
-        onInterim: text => set({ interim: text }),
-        onFinal: text => {
-          const s = session
-          if (!s) return
-          const end = (Date.now() - s.partStartedAt) / 1000 // 부 시작 기준 시각
-          s.pendingWrites.push(appendSegment({
-            meetingId: s.meetingId, startSec: s.lastFinalEnd, endSec: end,
-            text, source: 'webspeech', isFinal: true,
-          }).catch(() => {}))
-          s.lastFinalEnd = end
-          set({ finals: [...snapshot.finals, text] })
+    let liveClient: LiveCopilotClient | null = null
+    let pcmCapture: PcmCaptureHandle | null = null
+
+    if (opts.livePro) {
+      const mode = opts.mode ?? settings.copilotMode
+      const intensity = opts.intensity ?? settings.copilotIntensity
+      const keyterms = settings.corrections.map(c => c.to).filter(Boolean)
+      liveClient = new LiveCopilotClient(
+        { mode, intensity, language: settings.language, keyterms },
+        {
+          onReady: info => {
+            __copilotInternal.setReady({ providerMode: info.providerMode, remainingSec: info.remainingSec })
+            updateEntitlementRemaining(info.remainingSec)
+          },
+          onTranscript: msg => {
+            const s = session
+            if (!s) return
+            const relSec = Math.max(0, (Date.now() - s.partStartedAt) / 1000)
+            if (msg.isFinal) {
+              const startSec = s.lastFinalEnd
+              const endSec = Math.max(startSec, relSec)
+              s.pendingWrites.push(
+                appendSegment({
+                  meetingId: s.meetingId,
+                  startSec,
+                  endSec,
+                  text: msg.text,
+                  source: 'live-cloud',
+                  isFinal: true,
+                  ...(msg.speaker ? { speaker: msg.speaker } : {}),
+                }).catch(() => {}),
+              )
+              s.lastFinalEnd = endSec
+              const totalEnd = Math.max(0, (Date.now() - s.startedAt) / 1000)
+              __copilotInternal.addLine({
+                speaker: msg.speaker,
+                text: msg.text,
+                startSec: Math.max(0, totalEnd - Math.max(0.5, msg.endSec - msg.startSec)),
+                endSec: totalEnd,
+              })
+              set({ finals: [...snapshot.finals, msg.text], interim: '' })
+            } else {
+              __copilotInternal.setInterim(msg.text, msg.speaker)
+              set({ interim: msg.text })
+            }
+          },
+          onInsightPending: msg => {
+            const s = session
+            const totalSec = s ? (Date.now() - s.startedAt) / 1000 : msg.timestampSec
+            __copilotInternal.addPending({
+              pendingId: msg.pendingId,
+              kind: msg.kind,
+              label: msg.label,
+              timestampSec: totalSec,
+            })
+          },
+          onInsight: insight => {
+            const s = session
+            if (!s) return
+            const partTs = Math.max(0, (Date.now() - s.partStartedAt) / 1000)
+            const totalTs = Math.max(0, (Date.now() - s.startedAt) / 1000)
+            void upsertInsightByRemoteId({
+              remoteId: insight.remoteId,
+              meetingId: s.meetingId,
+              timestampSec: partTs,
+              kind: insight.kind,
+              verdict: insight.verdict,
+              claim: insight.claim,
+              title: insight.title,
+              body: insight.summary,
+              sources: insight.sources,
+              createdAt: Date.now(),
+            })
+              .then(saved => {
+                __copilotInternal.addInsight({ ...saved, timestampSec: totalTs })
+              })
+              .catch(() => {
+                __copilotInternal.addInsight({
+                  remoteId: insight.remoteId,
+                  meetingId: s.meetingId,
+                  timestampSec: totalTs,
+                  kind: insight.kind,
+                  verdict: insight.verdict,
+                  claim: insight.claim,
+                  title: insight.title,
+                  body: insight.summary,
+                  sources: insight.sources,
+                  createdAt: Date.now(),
+                })
+              })
+          },
+          onUsage: msg => {
+            __copilotInternal.setUsage(msg.billedSec, msg.remainingSec)
+            updateEntitlementRemaining(msg.remainingSec)
+          },
+          onWarning: msg => {
+            if (msg.code === 'quota_exceeded') {
+              __copilotInternal.setStatus('fallback', msg.message)
+              pcmCapture?.stop()
+              pcmCapture = null
+            } else {
+              set({ error: msg.message })
+            }
+          },
+          onStatus: (status, message) => {
+            __copilotInternal.setStatus(status, message)
+          },
         },
-        onStatus: () => {},
+      )
+      __copilotInternal.start({
+        mode,
+        intensity,
+        hasTabAudio,
+        driver: {
+          ask: q => liveClient?.ask(q),
+          sendConfig: p => liveClient?.sendConfig(p),
+          sendMockUtterance: (t, spk) => liveClient?.sendMockUtterance(t, spk),
+        },
       })
+    } else {
+      const sttCtor = getSpeechRecognitionCtor()
+      if (sttCtor) {
+        engine = new WebSpeechEngine(sttCtor, meeting.language, {
+          onInterim: text => set({ interim: text }),
+          onFinal: text => {
+            const s = session
+            if (!s) return
+            const end = (Date.now() - s.partStartedAt) / 1000 // 부 시작 기준 시각
+            s.pendingWrites.push(appendSegment({
+              meetingId: s.meetingId, startSec: s.lastFinalEnd, endSec: end,
+              text, source: 'webspeech', isFinal: true,
+            }).catch(() => {}))
+            s.lastFinalEnd = end
+            set({ finals: [...snapshot.finals, text] })
+          },
+          onStatus: () => {},
+        })
+      }
     }
 
     // 레벨미터 구성 실패는 치명적이지 않다 — 무음 감지만 비활성(하드캡으로만 분할).
@@ -346,14 +499,26 @@ export async function startRecording(): Promise<void> {
     timer = setInterval(onTick, 1000)
     session = {
       meetingId: meeting.id, firstMeetingId: meeting.id, firstPartBaseTitle: meeting.title,
-      groupId: null, partIndex: 1, recorder, engine, wakeLock, stream, mimeType,
-      language: meeting.language, levelMeter, splitMinutes: loadSettings().splitMinutes,
+      groupId: null, partIndex: 1, recorder, engine, liveClient, pcmCapture, streamCleanup, wakeLock, stream, mimeType,
+      language: meeting.language, levelMeter, splitMinutes: settings.splitMinutes,
       startedAt, partStartedAt: startedAt, lastFinalEnd: 0, silentTicks: 0, rotating: null,
       parts: [meeting.id], timer, pendingWrites,
     }
     lastSessionParts = []
     recorder.start()
     engine?.start()
+    if (liveClient) {
+      const connected = await liveClient.connect()
+      if (connected && session?.liveClient === liveClient) {
+        try {
+          const cap = await startPcmCapture(stream, frame => liveClient?.sendAudio(frame))
+          if (session?.liveClient === liveClient) session.pcmCapture = cap
+          else cap.stop()
+        } catch {
+          __copilotInternal.setStatus('fallback', '실시간 오디오 스트림 캡처에 실패했습니다. 로컬 녹음은 계속됩니다.')
+        }
+      }
+    }
     window.addEventListener('beforeunload', beforeUnloadHandler)
     await wakeLock.enable()
     set({ phase: 'recording', meetingId: meeting.id, elapsedSec: 0, partIndex: 1, interim: '', finals: [] })
@@ -365,7 +530,8 @@ export async function startRecording(): Promise<void> {
       // 세션 구성 이전 실패 → 부분 생성된 리소스 수동 정리
       if (timer) clearInterval(timer)
       if (wakeLock) await wakeLock.disable().catch(() => {})
-      stream.getTracks().forEach(t => t.stop())
+      streamCleanup()
+      __copilotInternal.reset()
     }
     set({ error: '녹음을 시작하지 못했습니다. 다시 시도해주세요.' })
   }
@@ -411,6 +577,7 @@ export function __resetRecordingForTests(): void {
   window.removeEventListener('beforeunload', beforeUnloadHandler)
   levelMeterFactory = createLevelMeter
   lastSessionParts = []
+  __copilotInternal.reset()
   snapshot = IDLE
   listeners.clear()
 }

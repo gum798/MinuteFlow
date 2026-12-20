@@ -1,4 +1,6 @@
 import { enqueue, runPartPipeline, runFinalPipeline, runAutoPipeline, getPipelineBusy, subscribePipeline, __resetPipelineForTests } from './pipeline'
+import { db } from './store/db'
+import { appendSegment } from './store/meetings'
 
 // meetingActions를 목으로 대체해 파이프라인의 순서·위임 로직만 검증한다.
 const retranscribeMock = vi.fn(async (_id: string) => 'done')
@@ -307,5 +309,30 @@ describe('runFinalPipeline — 너무 긴 녹음(재전사 too-long)', () => {
     expect(events[0].outcome).toBe('no-key')
     expect(events[0].message).toContain('건너뛰')
     expect(events[0].message.length).toBeGreaterThan(0)
+  })
+})
+
+describe('runFinalPipeline — live-cloud 전사 재전사 생략', () => {
+  beforeEach(async () => {
+    await db.transcriptSegments.clear()
+  })
+
+  test('모든 확정 세그먼트가 live-cloud + 화자 포함이면 재전사·화자 구분을 건너뛰고 즉시 요약한다', async () => {
+    await appendSegment({
+      meetingId: 'live-1',
+      startSec: 0,
+      endSec: 4,
+      text: '실시간 AI로 전사된 발화',
+      source: 'live-cloud',
+      isFinal: true,
+      speaker: 'SPK1',
+    })
+    const { events, stop } = collectPipelineDone()
+    await runFinalPipeline(['live-1'])
+    stop()
+    expect(retranscribeMock).not.toHaveBeenCalled()
+    expect(diarizeMock).not.toHaveBeenCalled()
+    expect(summarizeMock).toHaveBeenCalledWith('live-1', 'minutes')
+    expect(events[0].message).toContain('실시간 AI')
   })
 })

@@ -6,6 +6,7 @@ import { subscribeJobs, getJobs, JOB_LABELS } from '../core/jobs'
 import { subscribePipeline, getPipelineBusy } from '../core/pipeline'
 import { formatTimestamp } from '../core/format'
 import { reloadPage } from '../core/reload'
+import { consumeAuthHashToken, refreshAuth } from '../core/auth/client'
 
 // 새 서비스 워커가 제어권을 잡으면(배포 반영) 화면은 아직 이전 버전 — 새로고침 유도
 function useUpdateReady(): boolean {
@@ -52,6 +53,11 @@ export default function AppShell() {
     document.body.classList.toggle('is-recording', phase !== 'idle')
     return () => document.body.classList.remove('is-recording')
   }, [phase])
+  useEffect(() => {
+    if (consumeAuthHashToken()) {
+      void refreshAuth()
+    }
+  }, [])
   // 자동 정리(파이프라인) 완료·실패를 어느 화면에서든 토스트로 알린다.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null

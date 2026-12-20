@@ -1,0 +1,10 @@
+[
+  { "startSec": 0, "endSec": 4, "speaker": "SPK1", "text": "안녕하세요 오늘 주간 프로덕트 회의 시작할게요." },
+  { "startSec": 5, "endSec": 10, "speaker": "SPK2", "text": "네, 주말 잘 보내셨죠? 커피 한 잔씩 하셨나요?" },
+  { "startSec": 11, "endSec": 18, "speaker": "SPK1", "text": "저희 신규 실시간 AI 코파일럿에 RAG 구조랑 WebGPU 로컬 폴백을 함께 붙이려고 합니다." },
+  { "startSec": 25, "endSec": 33, "speaker": "SPK2", "text": "글로벌 결제는 Polar 같은 MoR 서비스를 쓰면 해외 VAT 신고를 직접 안 해도 된다고 들었어요." },
+  { "startSec": 40, "endSec": 49, "speaker": "SPK1", "text": "맞아요, 그런데 Deepgram Nova-3 실시간 스트리밍 비용이 시간당 마진 120% 남는다는 계산이 나왔는데 다시 봐야 할까요?" },
+  { "startSec": 55, "endSec": 62, "speaker": "SPK2", "text": "아 그리고 아이폰이 처음 출시된 게 2010년이니까 벌써 꽤 오래됐네요." },
+  { "startSec": 68, "endSec": 76, "speaker": "SPK1", "text": "좋아요, 이번 분기 KPI는 LTV 대비 CAC 비율을 3배 이상 유지하는 걸로 맞추죠." },
+  { "startSec": 82, "endSec": 88, "speaker": "SPK2", "text": "네 알겠습니다. 그럼 다음 회의 때 최종 수치 공유할게요. 수고하셨습니다!" }
+]

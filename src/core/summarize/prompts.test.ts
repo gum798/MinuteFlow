@@ -145,4 +145,25 @@ describe('buildGroupSummaryPrompt', () => {
     ])
     expect(prompt).toContain('길이: 15:00') // 600 + 300 = 900초
   })
+
+  test('insights가 있으면 팩트체크 및 참고 정보 블록을 포함한다', () => {
+    const prompt = buildSummaryPrompt('minutes', meeting, [], {
+      insights: [
+        {
+          meetingId: 'm1',
+          timestampSec: 30,
+          kind: 'factcheck',
+          verdict: 'false',
+          title: '연도 정정',
+          body: '아이폰 첫 출시는 2007년입니다.',
+          sources: [{ title: 'Apple', url: 'https://apple.com', domain: 'apple.com' }],
+          pinned: true,
+          createdAt: 1,
+        },
+      ],
+    })
+    expect(prompt).toContain('팩트체크 및 참고 사항')
+    expect(prompt).toContain('연도 정정')
+    expect(prompt).toContain('https://apple.com')
+  })
 })

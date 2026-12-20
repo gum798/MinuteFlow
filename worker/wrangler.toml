@@ -1,0 +1,28 @@
+name = "minuteflow-api"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "minuteflow-db"
+database_id = "cd69610c-1a5c-4ae4-a4e5-e6b77b90f159"
+
+[durable_objects]
+bindings = [
+  { name = "COPILOT_SESSION", class_name = "CopilotSessionDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CopilotSessionDO"]
+
+[vars]
+APP_ORIGIN = "https://minuteflow.pages.dev"
+BILLING_ENABLED = "false"
+DEV_AUTH_ECHO = "false"
+DEV_MOCK_PROVIDERS = "false"
+POLAR_ENV = "sandbox"
+POLAR_API_VERSION = "2026-10"
+POLAR_PRODUCT_PRO_ID = ""
+POLAR_PRODUCT_TOPUP_5H_ID = ""
+POLAR_PRODUCT_TOPUP_20H_ID = ""

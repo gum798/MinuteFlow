@@ -1,4 +1,4 @@
-import type { Meeting, TranscriptSegment, Summary } from '../types'
+import type { LiveInsight, Meeting, TranscriptSegment, Summary } from '../types'
 import { formatTimestamp } from '../format'
 import { TEMPLATE_LABELS } from '../summarize/prompts'
 
@@ -16,7 +16,12 @@ function displayName(meeting: Meeting, speaker: string): string {
   return meeting.speakerNames?.[speaker] ?? speaker
 }
 
-export function toMarkdown(meeting: Meeting, segments: TranscriptSegment[], summaries: Summary[] = []): string {
+export function toMarkdown(
+  meeting: Meeting,
+  segments: TranscriptSegment[],
+  summaries: Summary[] = [],
+  insights: LiveInsight[] = [],
+): string {
   const lines = finalSegments(segments).map(s => {
     const ts = `- **[${formatTimestamp(s.startSec)}]**`
     return s.speaker
@@ -29,6 +34,22 @@ export function toMarkdown(meeting: Meeting, segments: TranscriptSegment[], summ
     s.markdown,
     '',
   ])
+  const visibleInsights = insights.filter(i => !i.dismissed)
+  const insightBlocks = visibleInsights.length > 0
+    ? [
+      '## 실시간 팩트체크 및 참고 정보',
+      '',
+      ...visibleInsights.map(i => {
+        const verdict = i.verdict ? ` [${i.verdict}]` : ''
+        const pin = i.pinned ? ' ⭐' : ''
+        const src = i.sources.length > 0
+          ? ` — 출처: ${i.sources.map(s => `[${s.title}](${s.url})`).join(', ')}`
+          : ''
+        return `- **[${formatTimestamp(i.timestampSec)}]** (${i.kind}${verdict})${pin} **${i.title}**: ${i.body}${src}`
+      }),
+      '',
+    ]
+    : []
   return [
     `# ${meeting.title}`,
     '',
@@ -36,6 +57,7 @@ export function toMarkdown(meeting: Meeting, segments: TranscriptSegment[], summ
     `- 길이: ${formatTimestamp(meeting.durationSec)}`,
     '',
     ...summaryBlocks,
+    ...insightBlocks,
     '## 전사',
     '',
     ...lines,
