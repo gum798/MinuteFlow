@@ -1,5 +1,6 @@
 import type { Mock } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, HashRouter, Routes, Route } from 'react-router-dom'
 import AppShell from './AppShell'
 import { getRecordingState } from '../core/recorder/session'
@@ -139,4 +140,10 @@ test('하단 탭바에 이모지 글리프 4개가 렌더된다', () => {
   for (const glyph of ['🏠', '🎙️', '📁', '⚙️']) {
     expect(screen.getByText(glyph)).toBeInTheDocument()
   }
+})
+
+test('상단 로그인 버튼을 누르면 로그인 모달이 열린다', async () => {
+  renderShell()
+  await userEvent.click(screen.getByRole('button', { name: '로그인' }))
+  expect(screen.getByRole('dialog', { name: '실시간 AI 로그인' })).toBeInTheDocument()
 })

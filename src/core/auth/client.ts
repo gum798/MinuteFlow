@@ -65,7 +65,8 @@ export function getAuthState(): AuthState {
 
 export function getApiBaseUrl(): string {
   const configured = loadSettings().copilotApiUrl?.trim() ?? ''
-  return configured.replace(/\/+$/, '')
+  const fallback = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? ''
+  return (configured || fallback).replace(/\/+$/, '')
 }
 
 function getStoredToken(): string | null {

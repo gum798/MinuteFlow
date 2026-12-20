@@ -113,6 +113,9 @@ a { color: var(--accent); text-decoration: none; }
 }
 .rec-chip .dot { width: 8px; height: 8px; border-radius: 999px; background: currentColor; animation: pulseDot 1.2s infinite; }
 .content { flex: 1; max-width: 1160px; margin: 0 auto; padding: 32px 36px 48px; min-width: 0; }
+.topbar-auth {
+  display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 12px;
+}
 
 /* 하단 탭 바 (모바일) */
 .tabbar {

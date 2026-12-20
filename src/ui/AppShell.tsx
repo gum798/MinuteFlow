@@ -6,7 +6,8 @@ import { subscribeJobs, getJobs, JOB_LABELS } from '../core/jobs'
 import { subscribePipeline, getPipelineBusy } from '../core/pipeline'
 import { formatTimestamp } from '../core/format'
 import { reloadPage } from '../core/reload'
-import { consumeAuthHashToken, refreshAuth } from '../core/auth/client'
+import { consumeAuthHashToken, getApiBaseUrl, getAuthState, refreshAuth, subscribeAuth } from '../core/auth/client'
+import { AuthModal } from './components/AuthModal'
 
 // 새 서비스 워커가 제어권을 잡으면(배포 반영) 화면은 아직 이전 버전 — 새로고침 유도
 function useUpdateReady(): boolean {
@@ -49,12 +50,14 @@ export default function AppShell() {
     }
   }, [updateReady, phase, busy])
   const [pipelineMsg, setPipelineMsg] = useState<string | null>(null)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const auth = useSyncExternalStore(subscribeAuth, getAuthState)
   useEffect(() => {
     document.body.classList.toggle('is-recording', phase !== 'idle')
     return () => document.body.classList.remove('is-recording')
   }, [phase])
   useEffect(() => {
-    if (consumeAuthHashToken()) {
+    if (consumeAuthHashToken() || (getApiBaseUrl() && !auth.checked && !auth.loading)) {
       void refreshAuth()
     }
   }, [])
@@ -110,8 +113,36 @@ export default function AppShell() {
           ))}
         </aside>
         <main className="content">
+          <div className="topbar-auth">
+            {auth.authenticated && auth.user ? (
+              <Link to="/settings" className="btn btn-outline btn-sm" aria-label="내 계정 및 플랜">
+                <span>{auth.user.name || auth.user.email}</span>
+                {auth.entitlement && (
+                  <span className={`badge ${auth.entitlement.canStartLive ? 'badge-ok' : 'badge-warn'}`}>
+                    {auth.entitlement.plan === 'pro'
+                      ? 'Pro'
+                      : auth.entitlement.plan === 'beta_pro'
+                        ? 'Beta'
+                        : auth.entitlement.plan === 'free_trial'
+                          ? '체험'
+                          : 'Free'}{' '}
+                    · {Math.max(0, Math.floor(auth.entitlement.remainingSec / 60))}분
+                  </span>
+                )}
+              </Link>
+            ) : (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setAuthModalOpen(true)}>
+                로그인
+              </button>
+            )}
+          </div>
           <Outlet />
         </main>
+        <AuthModal
+          open={authModalOpen}
+          googleEnabled={auth.googleEnabled}
+          onClose={() => setAuthModalOpen(false)}
+        />
         <nav className="tabbar" aria-label="주 메뉴">
           {NAV.map(n => (
             <NavLink
