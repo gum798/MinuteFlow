@@ -301,7 +301,7 @@ export async function handleAuthRoute(req: Request, url: URL, env: Env): Promise
     })
     const { token, cookie } = await issueSession(env, user)
     const headers = new Headers({
-      Location: `${env.APP_ORIGIN.replace(/\/$/, '')}/settings#auth_token=${encodeURIComponent(token)}`,
+      Location: `${env.APP_ORIGIN.replace(/\/+$/, '')}/#/settings?auth_token=${encodeURIComponent(token)}`,
     })
     headers.append('Set-Cookie', cookie)
     headers.append('Set-Cookie', buildCookie(OAUTH_STATE_COOKIE, '', 0, url.protocol === 'https:'))

@@ -41,8 +41,8 @@ export async function handleBillingRoute(req: Request, url: URL, env: Env): Prom
         userId: session.userId,
         email: session.email,
         plan: body.plan,
-        successUrl: `${appOrigin}/settings?billing=success&checkout_id={CHECKOUT_ID}`,
-        cancelUrl: `${appOrigin}/settings?billing=canceled`,
+        successUrl: `${appOrigin}/?billing=success&checkout_id={CHECKOUT_ID}#/settings`,
+        cancelUrl: `${appOrigin}/?billing=canceled#/settings`,
       })
       return json(result)
     } catch (e) {
@@ -68,7 +68,7 @@ export async function handleBillingRoute(req: Request, url: URL, env: Env): Prom
     try {
       const portalUrl = await adapter.createCustomerPortalUrl(
         session.userId,
-        `${appOrigin}/settings`,
+        `${appOrigin}/#/settings`,
         row?.external_customer_id ? { polarCustomerId: row.external_customer_id } : undefined,
       )
       return json({ portalUrl })

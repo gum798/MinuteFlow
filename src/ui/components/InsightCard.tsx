@@ -54,7 +54,7 @@ export function InsightCard({
       </div>
       <h3 className="insight-title">{insight.title}</h3>
       <p className="insight-body">{insight.body}</p>
-      {insight.sources.length > 0 && (
+      {insight.sources?.length > 0 && (
         <div className="insight-sources">
           {insight.sources.map((src, i) => (
             <a

@@ -42,13 +42,26 @@ export default function Settings() {
     if (getApiBaseUrl()) void refreshAuth()
   }, [])
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const billingStatus = params.get('billing')
+    const searchParams = new URLSearchParams(window.location.search)
+    let billingStatus = searchParams.get('billing')
+    if (billingStatus) {
+      searchParams.delete('billing')
+      searchParams.delete('checkout_id')
+      const qs = searchParams.toString()
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
+    } else if (window.location.hash.includes('?')) {
+      const qIdx = window.location.hash.indexOf('?')
+      const hashPath = window.location.hash.slice(0, qIdx)
+      const hashParams = new URLSearchParams(window.location.hash.slice(qIdx + 1))
+      billingStatus = hashParams.get('billing')
+      if (billingStatus) {
+        hashParams.delete('billing')
+        hashParams.delete('checkout_id')
+        const hqs = hashParams.toString()
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hqs ? `${hashPath}?${hqs}` : hashPath}`)
+      }
+    }
     if (!billingStatus) return
-    params.delete('billing')
-    params.delete('checkout_id')
-    const qs = params.toString()
-    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
     if (billingStatus === 'success') {
       setBillingToast('결제가 완료되었습니다! 반영까지 몇 초 걸릴 수 있어요.')
       if (getApiBaseUrl()) {
@@ -193,7 +206,7 @@ export default function Settings() {
         )}
       </section>
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card">
         <h2>AI 요약 키 (Gemini)</h2>
         <p className="hint">
           무료로 발급받아 넣으면 회의록 AI 요약을 쓸 수 있어요.{' '}
@@ -226,7 +239,7 @@ export default function Settings() {
       </section>
 
       {GROQ_ENABLED && (
-        <section className="card" style={{ marginTop: 22 }}>
+        <section className="card">
           <h2>Groq API 키 (파일 전사 고속 처리)</h2>
           <p className="hint">
             무료로 발급받아 넣으면 파일 전사가 훨씬 빨라져요.{' '}
@@ -242,7 +255,7 @@ export default function Settings() {
         </section>
       )}
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card">
         <h2>저장 공간</h2>
         {storage && (
           <>
@@ -262,7 +275,7 @@ export default function Settings() {
         <p className="hint">회의 데이터는 홈에서 회의록을 삭제하면 줄어들어요.</p>
       </section>
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card">
         <h2>자동 처리</h2>
         <div className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <input type="checkbox" id="auto-pipeline" checked={form.autoPipeline}
@@ -272,7 +285,7 @@ export default function Settings() {
         <p className="hint" style={{ marginTop: 8 }}>AI 요약은 Gemini 키가 등록된 경우에만 실행돼요.</p>
       </section>
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card">
         <h2>분할 녹음</h2>
         <div className="field" style={{ marginTop: 10 }}>
           <label htmlFor="split-minutes">분할 간격</label>
@@ -288,7 +301,7 @@ export default function Settings() {
         <p className="hint" style={{ marginTop: 8 }}>간격을 넘기면 대화가 없는 순간에 자동으로 나눠 저장하고, 모두 끝나면 통합 요약해요.</p>
       </section>
 
-      <section className="card" style={{ marginTop: 22 }}>
+      <section className="card">
         <h2>단어 보정</h2>
         <p className="hint">자주 틀리게 전사되는 단어를 등록하면 전사할 때 자동으로 바꿔줘요. 전사문에서 단어를 드래그해 바로 등록할 수도 있어요.</p>
         {form.corrections.length === 0 ? (
@@ -304,7 +317,7 @@ export default function Settings() {
             ))}
           </ul>
         )}
-        <div className="row" style={{ gap: 8, marginTop: 12 }}>
+        <div className="correction-form">
           <input className="input" aria-label="보정 전 단어" placeholder="틀린 단어"
             value={newFrom} onChange={e => setNewFrom(e.target.value)} />
           <span aria-hidden="true">→</span>
@@ -314,7 +327,7 @@ export default function Settings() {
         </div>
       </section>
 
-      <details className="advanced" style={{ marginTop: 16 }}>
+      <details className="advanced">
         <summary>고급 설정 (전사 모델·언어)</summary>
 
         <section className="card">
@@ -377,9 +390,9 @@ export default function Settings() {
         onClose={() => setUpgradeModalOpen(false)}
       />
 
-      <p style={{ marginTop: 18 }}>
+      <div style={{ marginTop: 4 }}>
         <button className="btn btn-primary" onClick={save}>저장</button>
-      </p>
+      </div>
       {toast && <div className="toast">저장되었습니다</div>}
       {cacheToast && <div className="toast">캐시를 비웠어요</div>}
       {billingToast && <div className="toast">{billingToast}</div>}

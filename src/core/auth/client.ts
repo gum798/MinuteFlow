@@ -94,13 +94,52 @@ export function getAuthHeaders(): Record<string, string> {
 export function consumeAuthHashToken(): boolean {
   if (typeof window === 'undefined') return false
   const hash = window.location.hash
-  if (!hash || !hash.includes('auth_token=')) return false
-  const params = new URLSearchParams(hash.replace(/^#/, ''))
-  const token = params.get('auth_token')
-  if (!token) return false
-  setStoredToken(token)
-  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
-  return true
+
+  // 1) Hash-route query: #/settings?auth_token=<jwt>
+  if (hash && hash.includes('?')) {
+    const qIdx = hash.indexOf('?')
+    const hashPath = hash.slice(0, qIdx)
+    const hashParams = new URLSearchParams(hash.slice(qIdx + 1))
+    const token = hashParams.get('auth_token')
+    if (token) {
+      setStoredToken(token)
+      hashParams.delete('auth_token')
+      const nextQs = hashParams.toString()
+      const nextHash = nextQs ? `${hashPath}?${nextQs}` : hashPath
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`)
+      return true
+    }
+  }
+
+  // 2) Legacy bare hash: #auth_token=<jwt>
+  if (hash && !hash.startsWith('#/') && hash.includes('auth_token=')) {
+    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    const token = params.get('auth_token')
+    if (token) {
+      setStoredToken(token)
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/settings`)
+      return true
+    }
+  }
+
+  // 3) Query-string fallback: ?auth_token=<jwt>
+  if (window.location.search && window.location.search.includes('auth_token=')) {
+    const searchParams = new URLSearchParams(window.location.search)
+    const token = searchParams.get('auth_token')
+    if (token) {
+      setStoredToken(token)
+      searchParams.delete('auth_token')
+      const nextSearch = searchParams.toString()
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`,
+      )
+      return true
+    }
+  }
+
+  return false
 }
 
 export async function refreshAuth(): Promise<AuthState> {

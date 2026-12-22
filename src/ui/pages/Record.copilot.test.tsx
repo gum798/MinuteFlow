@@ -71,3 +71,16 @@ test('로그인됐지만 사용 가능 시간이 없으면(canStartLive=false) �
   await userEvent.click(screen.getByRole('button', { name: /녹음 시작/ }))
   expect(screen.getByRole('dialog', { name: '플랜 업그레이드 및 시간 충전' })).toBeInTheDocument()
 })
+
+test('/record?mode=pro로 진입하면 실시간 AI 코파일럿 탭과 옵션이 선택된다', () => {
+  render(
+    <MemoryRouter initialEntries={['/record?mode=pro']}>
+      <Routes>
+        <Route path="/record" element={<Record />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('tab', { name: /실시간 AI 코파일럿/ })).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByLabelText('대화 모드')).toBeInTheDocument()
+  expect(screen.getByLabelText('개입 강도')).toBeInTheDocument()
+})

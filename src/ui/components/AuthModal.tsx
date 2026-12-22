@@ -91,7 +91,7 @@ export function AuthModal({
           onClick={() => startGoogleLogin()}
         >
           <IconGoogle size={16} />
-          <span>{googleEnabled ? 'Google 계정으로 계속하기' : 'Google 로그인 (서버 키 설정 후 활성화)'}</span>
+          <span>{googleEnabled ? 'Google 계정으로 계속하기' : 'Google 로그인 (준비 중)'}</span>
         </button>
 
         <div style={{ borderTop: '1px solid var(--border-soft)', margin: '4px 0 14px', paddingTop: 14 }}>

@@ -65,6 +65,12 @@ export default function Record() {
   const sttCtor = getSpeechRecognitionCtor()
   const apiConfigured = Boolean(getApiBaseUrl())
 
+  const urlMode = searchParams.get('mode')
+  useEffect(() => {
+    if (urlMode === 'pro') setRecMode('pro')
+    else if (urlMode === 'free') setRecMode('free')
+  }, [urlMode])
+
   useEffect(() => {
     if (
       searchParams.get('autostart') === '1' &&
@@ -205,6 +211,9 @@ export default function Record() {
                 실시간 AI 코파일럿 (Beta)
               </button>
             </div>
+            {recMode === 'free' && (
+              <span className="badge badge-gray">브라우저 로컬 저장 · 무료</span>
+            )}
             {recMode === 'pro' && !auth.authenticated && (
               <button type="button" className="btn btn-outline btn-sm" onClick={() => setAuthModalOpen(true)}>
                 로그인 필요
@@ -227,16 +236,16 @@ export default function Record() {
           </div>
 
           {recMode === 'pro' && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 14, alignItems: 'center' }}>
+            <div className="pro-controls">
               <label className="hint" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 대화 모드
-                <select className="input" style={{ width: 'auto' }} aria-label="대화 모드" value={copilotMode} onChange={e => onChangeLiveMode(e.target.value as CopilotMode)}>
+                <select className="input input-compact" aria-label="대화 모드" value={copilotMode} onChange={e => onChangeLiveMode(e.target.value as CopilotMode)}>
                   {MODE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </label>
               <label className="hint" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 개입 강도
-                <select className="input" style={{ width: 'auto' }} aria-label="개입 강도" value={intensity} onChange={e => onChangeLiveIntensity(e.target.value as CopilotIntensity)}>
+                <select className="input input-compact" aria-label="개입 강도" value={intensity} onChange={e => onChangeLiveIntensity(e.target.value as CopilotIntensity)}>
                   {INTENSITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </label>
@@ -270,10 +279,13 @@ export default function Record() {
         </div>
       )}
 
-      {!showCopilotDashboard && !sttCtor && (
+      {!showCopilotDashboard && recMode === 'pro' && (
+        <p className="hint">실시간 AI 코파일럿 사용 시 음성이 실시간 전사·팩트체크 서버로 전송되며, 로컬 백업 녹음도 함께 저장됩니다.</p>
+      )}
+      {!showCopilotDashboard && recMode === 'free' && !sttCtor && (
         <p className="hint">이 브라우저는 실시간 자막을 지원하지 않습니다(Chrome 권장). 녹음은 정상 저장됩니다.</p>
       )}
-      {!showCopilotDashboard && sttCtor && <p className="hint">실시간 자막 사용 시 음성이 Google 서버로 전송됩니다.</p>}
+      {!showCopilotDashboard && recMode === 'free' && sttCtor && <p className="hint">실시간 자막 사용 시 음성이 Google 서버로 전송됩니다.</p>}
 
       {phase === 'recording' && !showCopilotDashboard && (
         <>
@@ -299,10 +311,10 @@ export default function Record() {
               {copilot.hasTabAudio && <span className="badge badge-gray">탭 오디오 믹싱</span>}
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <select className="input" style={{ width: 'auto' }} aria-label="실시간 대화 모드" value={copilotMode} onChange={e => onChangeLiveMode(e.target.value as CopilotMode)}>
+              <select className="input input-compact" aria-label="실시간 대화 모드" value={copilotMode} onChange={e => onChangeLiveMode(e.target.value as CopilotMode)}>
                 {MODE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
-              <select className="input" style={{ width: 'auto' }} aria-label="실시간 개입 강도" value={intensity} onChange={e => onChangeLiveIntensity(e.target.value as CopilotIntensity)}>
+              <select className="input input-compact" aria-label="실시간 개입 강도" value={intensity} onChange={e => onChangeLiveIntensity(e.target.value as CopilotIntensity)}>
                 {INTENSITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>

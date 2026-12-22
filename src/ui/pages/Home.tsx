@@ -160,7 +160,7 @@ export default function Home() {
       ))}
 
       {done.length > 0 && (
-        <div className="row" style={{ marginBottom: 14, gap: 10 }}>
+        <div className="search-bar-row">
           <div className="search-box">
             <IconSearch size={15} />
             <input

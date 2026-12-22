@@ -348,12 +348,11 @@ export default function MeetingPage() {
         </Link>
       </p>
       <input
-        className="input"
+        className="input meeting-title-input"
         value={title}
         onChange={e => setTitle(e.target.value)}
         onBlur={() => void saveTitle()}
         aria-label="회의 제목"
-        style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.025em', border: 'none', background: 'transparent', padding: 0, height: 'auto', boxShadow: 'none' }}
       />
       <div className="row" style={{ justifyContent: 'flex-start', gap: 10, margin: '6px 0 18px' }}>
         <span className="muted">길이: {formatTimestamp(totalDurationSec)}</span>
@@ -422,8 +421,7 @@ export default function MeetingPage() {
             {hasMeaningfulTranscript(segments) && (
               <>
                 <select
-                  className="input"
-                  style={{ width: 'auto' }}
+                  className="input input-compact"
                   aria-label="요약 템플릿"
                   value={template}
                   onChange={e => setTemplate(e.target.value as SummaryTemplate)}
@@ -483,8 +481,7 @@ export default function MeetingPage() {
               // 같은 화자의 연속 발화는 한 묶음으로: 배지 1개 + 각 발화를 [MM:SS] 텍스트 줄로.
               <div
                 key={run.items[0].id}
-                className="row"
-                style={{ justifyContent: 'flex-start', gap: 10, alignItems: 'baseline', marginBottom: 6 }}
+                className="transcript-run"
               >
                 {run.speaker && color && (
                   <button
@@ -496,10 +493,11 @@ export default function MeetingPage() {
                     {meeting.speakerNames?.[run.speaker] ?? run.speaker}
                   </button>
                 )}
-                <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="transcript-lines">
                   {run.items.map(s => (
-                    <p key={s.id} className="row" style={{ justifyContent: 'flex-start', gap: 10, alignItems: 'baseline' }}>
-                      <span className="seg-time">[{formatTimestamp(s.startSec)}]</span> {s.text}
+                    <p key={s.id} className="transcript-line">
+                      <span className="seg-time">[{formatTimestamp(s.startSec)}]</span>
+                      <span className="seg-text">{s.text}</span>
                     </p>
                   ))}
                 </div>
@@ -520,16 +518,13 @@ export default function MeetingPage() {
       {correctToast && <div className="toast">보정했어요 · 앞으로 자동으로 반영됩니다</div>}
       {renamingSpeaker && (
         <div
+          className="modal-backdrop"
           role="dialog"
+          aria-modal="true"
           aria-label="화자 이름"
           onClick={closeRename}
-          style={{
-            position: 'fixed', inset: 0, zIndex: 200, display: 'flex',
-            alignItems: 'center', justifyContent: 'center', padding: 16,
-            background: 'rgba(15, 18, 34, 0.35)',
-          }}
         >
-          <div className="card" style={{ width: 320, maxWidth: '100%' }} onClick={e => e.stopPropagation()}>
+          <div className="modal-card" style={{ width: 340 }} onClick={e => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 12px' }}>화자 이름</h3>
             {(() => {
               // 기존 화자 이름들(지금 바꾸는 라벨 제외) — 하나를 "선택"하면 그 화자로 병합된다.
